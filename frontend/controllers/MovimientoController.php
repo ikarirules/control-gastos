@@ -5,6 +5,7 @@ namespace frontend\controllers;
 use common\models\Categoria;
 use common\models\MedioPago;
 use common\models\Movimiento;
+use common\models\PagoCuota;
 use frontend\models\MovimientoSearch;
 use Yii;
 use yii\filters\VerbFilter;
@@ -56,15 +57,37 @@ class MovimientoController extends Controller
             $model->tipo = $tipo;
         }
 
-        if ($model->load(Yii::$app->request->post()) && $model->save()) {
-            Yii::$app->session->setFlash('success', 'Movimiento registrado.');
-            return $this->redirect(['index']);
+        $pagos = PagoCuota::opcionesParaEgreso();
+
+        if ($model->load(Yii::$app->request->post()) && $model->validate()) {
+            if ($model->esIngreso() || !isset($pagos[$model->pago])) {
+                $model->pago = null;
+            }
+            $tx = Yii::$app->db->beginTransaction();
+            try {
+                $model->save(false);
+                $mensaje = 'Movimiento registrado.';
+                if ($model->pago) {
+                    list($ok, $texto) = PagoCuota::vincularEgreso($model, $model->pago);
+                    if (!$ok) {
+                        throw new \RuntimeException($texto);
+                    }
+                    $mensaje .= ' ' . $texto;
+                }
+                $tx->commit();
+                Yii::$app->session->setFlash('success', $mensaje);
+                return $this->redirect(['index']);
+            } catch (\RuntimeException $e) {
+                $tx->rollBack();
+                $model->addError('pago', $e->getMessage());
+            }
         }
 
         return $this->render('create', [
             'model' => $model,
             'categorias' => Categoria::lista(),
             'mediosPago' => MedioPago::lista(),
+            'pagos' => $pagos,
         ]);
     }
 
@@ -73,6 +96,10 @@ class MovimientoController extends Controller
         $model = $this->findModel($id);
 
         if ($model->load(Yii::$app->request->post()) && $model->save()) {
+            // Si el egreso marcaba un pago como pagado, el monto pagado sigue al del egreso
+            if ($model->pagoCuota && (float) $model->pagoCuota->monto !== (float) $model->monto) {
+                $model->pagoCuota->updateAttributes(['monto' => $model->monto]);
+            }
             Yii::$app->session->setFlash('success', 'Movimiento actualizado.');
             return $this->redirect(['index', 'mes' => $model->mes()]);
         }

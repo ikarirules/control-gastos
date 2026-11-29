@@ -23,6 +23,7 @@ use yii\helpers\StringHelper;
  * @property int $created_at
  *
  * @property Movimiento|null $movimiento
+ * @property PagoFijo|null $pagoFijo
  */
 class PagoCuota extends ActiveRecord
 {
@@ -39,6 +40,21 @@ class PagoCuota extends ActiveRecord
             $this->created_at = time();
         }
         return parent::beforeSave($insert);
+    }
+
+    public function getPagoFijo()
+    {
+        return $this->hasOne(PagoFijo::class, ['id' => 'pago_fijo_id']);
+    }
+
+    public function getMedioPago()
+    {
+        return $this->hasOne(MedioPago::class, ['id' => 'medio_pago_id']);
+    }
+
+    public function getPrestamo()
+    {
+        return $this->hasOne(Prestamo::class, ['id' => 'prestamo_id']);
     }
 
     public function getMovimiento()
@@ -221,5 +237,111 @@ class PagoCuota extends ActiveRecord
         return [true, $conEgreso
             ? "Listo: {$g['nombre']} de {$nombreMes} pagado, se registró un egreso de {$monto}."
             : "Listo: {$g['nombre']} de {$nombreMes} marcado como pagado (sin egreso)."];
+    }
+
+    /**
+     * Opciones para elegir a qué pago (cuota o pago fijo) corresponde un egreso cargado a mano.
+     * Una opción por cada grupo sin pagar, mes por mes, desde recordarDesde() hasta el mes actual.
+     *
+     * @return array "<grupo>|Y-m" => ['label', 'categoria_id', 'monto', 'medio_pago_id', 'motivo']
+     */
+    public static function opcionesParaEgreso($userId = null)
+    {
+        $userId = $userId ?? Yii::$app->user->id;
+        $prestamos = Prestamo::delUsuario($userId)->with('medioPago')->all();
+        $fijos = PagoFijo::delUsuario($userId)->andWhere(['activo' => 1])->with(['medioPago', 'categoria'])->all();
+        if (!$prestamos && !$fijos) {
+            return [];
+        }
+        $pagados = static::pagados($userId);
+        $categoriaCuotas = $prestamos ? (int) Categoria::paraCuotas($userId)->id : null;
+        $categoriaFijo = [];
+        foreach ($fijos as $f) {
+            $categoriaFijo[(int) $f->id] = (int) $f->categoriaParaEgreso()->id;
+        }
+
+        $actual = Movimiento::mesActual();
+        $opciones = [];
+        for ($mes = new DateTimeImmutable(static::recordarDesde() . '-01'); $mes->format('Y-m') <= $actual; $mes = $mes->modify('+1 month')) {
+            $clave = $mes->format('Y-m');
+            $nombreMes = Prestamo::nombreMes($mes);
+            foreach (static::grupos($prestamos, $fijos, $clave) as $g) {
+                if (isset($g['desde']) && $clave < $g['desde']) {
+                    continue; // pago fijo cargado después de ese mes
+                }
+                if (static::estaPagado($pagados, $clave, $g['grupo'])) {
+                    continue;
+                }
+                $esFijo = !empty($g['fijo']);
+                $detalle = $esFijo ? '' : ' (' . implode(', ', $g['items']) . ')';
+                $opciones[$g['grupo'] . '|' . $clave] = [
+                    'label' => StringHelper::truncate("{$g['nombre']} - {$nombreMes}{$detalle}", 120),
+                    'categoria_id' => $esFijo ? $categoriaFijo[$g['pago_fijo_id']] : $categoriaCuotas,
+                    'monto' => round($g['total'], 2),
+                    'medio_pago_id' => $g['medio_pago_id'],
+                    'motivo' => StringHelper::truncate(
+                        "Pago {$g['nombre']} - {$nombreMes}" . ($esFijo ? '' : ': ' . implode(', ', $g['items'])),
+                        255
+                    ),
+                ];
+            }
+        }
+        return $opciones;
+    }
+
+    /**
+     * Marca una cuota o pago fijo de un mes como pagado con un egreso ya guardado (cargado a mano).
+     *
+     * @param string $clave "<grupo>|Y-m" (ver opcionesParaEgreso())
+     * @return array [bool ok, string mensaje]
+     */
+    public static function vincularEgreso(Movimiento $mov, $clave)
+    {
+        if (!preg_match('/^([mpf]\d+)\|(\d{4}-\d{2})$/', (string) $clave, $m)) {
+            return [false, 'Pago inválido.'];
+        }
+        list(, $grupo, $mes) = $m;
+        $grupos = static::grupos(
+            Prestamo::delUsuario($mov->user_id)->with('medioPago')->all(),
+            PagoFijo::delUsuario($mov->user_id)->all(),
+            $mes
+        );
+        if (!isset($grupos[$grupo])) {
+            return [false, 'No hay nada para pagar con ese nombre en ese mes.'];
+        }
+        $g = $grupos[$grupo];
+        $nombreMes = Prestamo::nombreMes(new DateTimeImmutable($mes . '-01'));
+        if (static::find()->where(['user_id' => $mov->user_id, 'mes' => $mes, 'grupo' => $grupo])->exists()) {
+            return [false, "{$g['nombre']} de {$nombreMes} ya estaba marcado como pagado."];
+        }
+        $pago = new static([
+            'user_id' => $mov->user_id,
+            'mes' => $mes,
+            'grupo' => $grupo,
+            'medio_pago_id' => $g['medio_pago_id'],
+            'prestamo_id' => $g['prestamo_id'],
+            'pago_fijo_id' => $g['pago_fijo_id'] ?? null,
+            'monto' => $mov->monto,
+            'movimiento_id' => $mov->id,
+        ]);
+        if (!$pago->save(false)) {
+            return [false, 'No se pudo guardar el pago.'];
+        }
+        return [true, "{$g['nombre']} de {$nombreMes} quedó marcado como pagado."];
+    }
+
+    /** Nombre de lo que se pagó: el pago fijo, el medio de pago o el préstamo. */
+    public function nombre()
+    {
+        if ($this->pago_fijo_id && $this->pagoFijo) {
+            return $this->pagoFijo->nombre;
+        }
+        if ($this->medio_pago_id && $this->medioPago) {
+            return $this->medioPago->nombre;
+        }
+        if ($this->prestamo_id && $this->prestamo) {
+            return $this->prestamo->nombre;
+        }
+        return 'un pago';
     }
 }

@@ -28,6 +28,9 @@ class Movimiento extends ActiveRecord
     const TIPO_INGRESO = 'ingreso';
     const TIPO_EGRESO = 'egreso';
 
+    /** @var string|null cuota o pago fijo al que corresponde el egreso: "<grupo>|Y-m" (no se guarda en la tabla) */
+    public $pago;
+
     public static function tableName()
     {
         return '{{%movimiento}}';
@@ -60,6 +63,8 @@ class Movimiento extends ActiveRecord
                 'targetClass' => MedioPago::class,
                 'targetAttribute' => ['medio_pago_id' => 'id', 'user_id' => 'user_id'],
             ],
+            ['pago', 'default', 'value' => null],
+            ['pago', 'match', 'pattern' => '/^[mpf]\d+\|\d{4}-\d{2}$/', 'message' => 'Pago inválido.'],
         ];
     }
 
@@ -73,6 +78,7 @@ class Movimiento extends ActiveRecord
             'motivo' => 'Motivo',
             'categoria_id' => 'Categoría',
             'medio_pago_id' => 'Medio de pago',
+            'pago' => '¿A qué pago corresponde?',
         ];
     }
 
@@ -107,6 +113,12 @@ class Movimiento extends ActiveRecord
     public function getMedioPago()
     {
         return $this->hasOne(MedioPago::class, ['id' => 'medio_pago_id']);
+    }
+
+    /** Cuota o pago fijo que se marcó como pagado con este egreso (si hay). */
+    public function getPagoCuota()
+    {
+        return $this->hasOne(PagoCuota::class, ['movimiento_id' => 'id']);
     }
 
     public function getUser()

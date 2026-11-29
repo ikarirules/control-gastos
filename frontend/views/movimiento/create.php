@@ -10,4 +10,4 @@ $this->title = 'Nuevo movimiento';
 ?>
 <h1 class="h3 mb-3"><?= Html::encode($this->title) ?></h1>
 
-<?= $this->render('_form', ['model' => $model, 'categorias' => $categorias, 'mediosPago' => $mediosPago]) ?>
+<?= $this->render('_form', ['model' => $model, 'categorias' => $categorias, 'mediosPago' => $mediosPago, 'pagos' => $pagos ?? []]) ?>
