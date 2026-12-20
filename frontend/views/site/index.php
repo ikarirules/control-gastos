@@ -96,6 +96,17 @@ $maxProximo = max(array_merge([1], array_column($proximos, 'total')));
 
     <div class="card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
+            <span class="fw-semibold">Gastos por categoría <span class="small text-muted fw-normal">· <?= Prestamo::nombreMes($hoy) ?></span></span>
+            <?= Html::a('Ver otros meses', ['movimiento/historial'], ['class' => 'small']) ?>
+        </div>
+        <?= $this->render('//movimiento/_categorias', [
+            'categorias' => Movimiento::egresosPorCategoria(Movimiento::mesActual()),
+            'mes' => Movimiento::mesActual(),
+        ]) ?>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header d-flex justify-content-between align-items-center">
             <span class="fw-semibold">Próximos vencimientos <span class="small text-muted fw-normal">· 45 días</span></span>
             <?= Html::a('Medios de pago', ['medio-pago/index'], ['class' => 'small']) ?>
         </div>

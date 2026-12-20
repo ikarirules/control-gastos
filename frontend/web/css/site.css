@@ -135,3 +135,11 @@ a.desc:after {
     font-size: .65rem;
     padding: .2em .45em;
 }
+
+/* Gráfico de gastos por categoría */
+.grafico-categorias .barra {
+    height: 10px;
+    min-width: 2px;
+    background-color: #3987e5;
+    border-radius: 0 4px 4px 0;
+}

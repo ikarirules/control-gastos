@@ -238,6 +238,38 @@ class Movimiento extends ActiveRecord
         return array_reverse($meses);
     }
 
+    /**
+     * Egresos agrupados por categoría, de mayor a menor.
+     *
+     * @param string|null $mes 'Y-m', o null para todos los meses
+     * @return array [['id', 'nombre', 'total', 'cantidad', 'porcentaje'], ...]
+     */
+    public static function egresosPorCategoria($mes = null, $userId = null)
+    {
+        $query = $mes === null
+            ? static::find()->where(['user_id' => $userId ?? Yii::$app->user->id])
+            : static::delMes($mes, $userId);
+        $filas = $query
+            ->select(['categoria_id', 'total' => 'SUM(monto)', 'cantidad' => 'COUNT(*)'])
+            ->andWhere(['tipo' => self::TIPO_EGRESO])
+            ->groupBy('categoria_id')
+            ->orderBy(['total' => SORT_DESC])
+            ->asArray()
+            ->all();
+
+        $nombres = Categoria::lista($userId);
+        $suma = array_sum(array_column($filas, 'total'));
+        return array_map(function ($f) use ($nombres, $suma) {
+            return [
+                'id' => (int) $f['categoria_id'],
+                'nombre' => $nombres[$f['categoria_id']] ?? 'Sin categoría',
+                'total' => (float) $f['total'],
+                'cantidad' => (int) $f['cantidad'],
+                'porcentaje' => $suma > 0 ? $f['total'] / $suma * 100 : 0.0,
+            ];
+        }, $filas);
+    }
+
     public static function totales($query = null)
     {
         if ($query === null) {

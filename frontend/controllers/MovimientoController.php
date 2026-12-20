@@ -41,10 +41,23 @@ class MovimientoController extends Controller
         ]);
     }
 
-    /** Resumen de ingresos, egresos y saldo de cada mes. */
-    public function actionHistorial()
+    /**
+     * Resumen de ingresos, egresos y saldo de cada mes, y gastos por categoría.
+     *
+     * @param string|null $periodo mes 'Y-m' del gráfico de categorías, o "todo" (por defecto, el último mes con movimientos)
+     */
+    public function actionHistorial($periodo = null)
     {
-        return $this->render('historial', ['meses' => Movimiento::historial()]);
+        $meses = Movimiento::historial();
+        if ($periodo !== 'todo' && !in_array($periodo, array_column($meses, 'mes'), true)) {
+            $periodo = $meses ? $meses[0]['mes'] : 'todo';
+        }
+
+        return $this->render('historial', [
+            'meses' => $meses,
+            'periodo' => $periodo,
+            'categorias' => Movimiento::egresosPorCategoria($periodo === 'todo' ? null : $periodo),
+        ]);
     }
 
     /**

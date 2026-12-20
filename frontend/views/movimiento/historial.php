@@ -2,6 +2,8 @@
 
 /** @var yii\web\View $this */
 /** @var array $meses Movimiento::historial() */
+/** @var string $periodo mes 'Y-m' del gráfico, o "todo" */
+/** @var array $categorias Movimiento::egresosPorCategoria() */
 
 use common\models\Movimiento;
 use common\models\Prestamo;
@@ -11,6 +13,10 @@ use yii\data\Pagination;
 
 $this->title = 'Historial';
 $actual = Movimiento::mesActual();
+$periodos = ['todo' => 'Todos los meses'];
+foreach ($meses as $m) {
+    $periodos[$m['mes']] = Prestamo::nombreMes(new DateTimeImmutable($m['mes'] . '-01'));
+}
 // 12 meses (un año) por página
 $paginas = new Pagination(['totalCount' => count($meses), 'pageSize' => 12]);
 $meses = array_slice($meses, $paginas->offset, $paginas->limit);
@@ -26,6 +32,22 @@ $f = function ($monto) {
         </div>
         <?= Html::a('Volver al mes actual', ['index'], ['class' => 'btn btn-outline-primary']) ?>
     </div>
+
+    <?php if ($meses): ?>
+    <div class="card mb-4">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="fw-semibold">Gastos por categoría</span>
+            <?= Html::beginForm(['historial', 'page' => Yii::$app->request->get('page')], 'get') ?>
+                <?= Html::dropDownList('periodo', $periodo, $periodos, [
+                    'class' => 'form-select form-select-sm',
+                    'aria-label' => 'Período del gráfico',
+                    'onchange' => 'this.form.submit()',
+                ]) ?>
+            <?= Html::endForm() ?>
+        </div>
+        <?= $this->render('_categorias', ['categorias' => $categorias, 'mes' => $periodo === 'todo' ? null : $periodo]) ?>
+    </div>
+    <?php endif; ?>
 
     <div class="card">
         <?php if (!$meses): ?>
